@@ -244,7 +244,7 @@
       j.timeout=setTimeout(()=>fail(j,'O gravador não iniciou. Verifique o microfone e tente novamente.'),12000);
       await resumed;
       stage='componentes';
-      await j.ctx.audioWorklet.addModule('./rec-capture.js?v=rec10');
+      await j.ctx.audioWorklet.addModule('./rec-capture.js?v=rec11');
       if(job!==j)return;
       j.source=j.ctx.createMediaStreamSource(j.stream);
       // Attenuate low-frequency handling, desk and ventilation rumble without gating voices.
@@ -260,7 +260,7 @@
       if(job!==j)return;
       $('rec-filename').textContent=j.row.name;
       stage='componentes';
-      j.worker=new Worker('./rec-encoder.js?v=rec10');
+      j.worker=new Worker('./rec-encoder.js?v=rec11');
       j.node.port.onmessage=({data})=>{
         if(job!==j||j.sent)return;
         if(data.type==='pcm')j.worker.postMessage(data,[data.pcm.buffer]);

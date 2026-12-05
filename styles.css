@@ -352,3 +352,19 @@ body,button,input,select,textarea{font-family:system-ui,-apple-system,"Segoe UI"
   .rec-buttons button{flex:1 1 0;padding:10px 12px;}
   .rec-buttons #rec-start{flex-basis:100%;}
 }
+
+#rec-drive-settings {
+  margin-block: .7rem;
+  padding: .65rem;
+  border: 1px solid #8895a755;
+  border-radius: .65rem;
+}
+#rec-drive-settings summary { cursor: pointer; font-weight: 600; }
+#rec-drive-settings .field { margin-block: .6rem; }
+#rec-drive-settings .field input { min-width: 0; width: 100%; }
+#rec-drive-choice:not([hidden]) {
+  display: flex;
+  align-items: center;
+  gap: .55rem;
+  min-height: 2.25rem;
+}

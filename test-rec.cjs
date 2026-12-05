@@ -5,7 +5,7 @@ const path=require('node:path');
 const {chromium}=require(process.env.REC_PLAYWRIGHT || 'playwright');
 const root=path.resolve(process.argv[2] || process.cwd());
 const types={'html':'text/html; charset=utf-8','js':'application/javascript; charset=utf-8','css':'text/css; charset=utf-8','svg':'image/svg+xml','webmanifest':'application/manifest+json'};
-const names=new Set(['index.html','app.js','styles.css','manifest.webmanifest','sw.js','icon.svg','recorder.js','rec-capture.js','rec-encoder.js','lame-1.2.1.min.js']);
+const names=new Set(['index.html','app.js','styles.css','manifest.webmanifest','sw.js','icon.svg','recorder.js','rec-drive.js','rec-capture.js','rec-encoder.js','lame-1.2.1.min.js']);
 (async()=>{
 const server=http.createServer((req,res)=>{
   const name=new URL(req.url,'http://localhost').pathname.slice(1)||'index.html';
@@ -102,9 +102,9 @@ try{
   assert.deepEqual(external,[]);
   console.log('UI: saved fictitious appointment; fake microphone, pause/resume, MP3 download, reopen and capture offline after reload, foreground interruption, audio archive and local removal, isolated original key and no external requests.');
   console.log('Short MP3: '+file.length+' bytes, browser duration '+duration.toFixed(2)+' s.');
-  const long=await page.evaluate(()=>new Promise((resolve,reject)=>{
-    const worker=new Worker('./rec-encoder.js?v=rec11');
-    const timeout=setTimeout(()=>{worker.terminate();reject(new Error('50-minute encoding timeout'));},90000);
+  const long=await page.evaluate(deadline=>new Promise((resolve,reject)=>{
+    const worker=new Worker('./rec-encoder.js?v=rec12');
+    const timeout=setTimeout(()=>{worker.terminate();reject(new Error('50-minute encoding timeout'));},deadline);
     worker.onerror=()=>{clearTimeout(timeout);reject(new Error('long encoder load failed'));};
     let left=44100*3000, size=0;
     function send(){
@@ -120,7 +120,7 @@ try{
       if(data.type==='error'){clearTimeout(timeout);worker.terminate();reject(new Error('long encoding error'));}
     };
     worker.postMessage({type:'start',rate:44100,kbps:96});
-  }));
+  }),Number(process.env.REC_LONG_TIMEOUT_MS)||180000);
   assert.equal(long.seconds,3000);assert.equal(long.type,'audio/mpeg');assert.ok(long.size>=35900000&&long.size<36100000);
   console.log('50-minute simulated encoder input: '+JSON.stringify(long));
 

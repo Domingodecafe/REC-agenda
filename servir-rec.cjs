@@ -1,5 +1,5 @@
 const http=require('node:http'),fs=require('node:fs'),path=require('node:path');
-const files=new Set(['index.html','app.js','styles.css','manifest.webmanifest','sw.js','icon.svg','recorder.js','rec-capture.js','rec-encoder.js','lame-1.2.1.min.js']);
+const files=new Set(['index.html','app.js','styles.css','manifest.webmanifest','sw.js','icon.svg','recorder.js','rec-drive.js','rec-capture.js','rec-encoder.js','lame-1.2.1.min.js']);
 const types={html:'text/html; charset=utf-8',js:'application/javascript; charset=utf-8',css:'text/css; charset=utf-8',svg:'image/svg+xml',webmanifest:'application/manifest+json'};
 const server=http.createServer((req,res)=>{
   const u=new URL(req.url,'http://localhost');

@@ -33,6 +33,176 @@
     });
   }
   const dbOp=(mode,run)=>transact('recordings',mode,tx=>run(tx.objectStore('recordings')));
+    const drive=window.AgendaDrive;
+  const driveKey='agenda-rec-drive-v1';
+  const driveFolder=new URL($('rec-drive-folder').href).pathname.split('/').pop();
+  const drivePanel=$('rec-drive-settings'), driveStatus=$('rec-drive-status');
+  const driveSend=$('rec-drive-send'), driveChoice=$('rec-drive-choice');
+  const driveLoad=$('rec-drive-connect'), driveRetry=$('rec-drive-retry'), driveOff=$('rec-drive-off');
+  const configIds={client:'rec-drive-client',project:'rec-drive-project',key:'rec-drive-key'};
+  // Never authorize from the currently shared GitHub Pages origin.
+  const driveOriginOK=window.isSecureContext&&(
+    (location.protocol==='https:'&&!location.hostname.endsWith('.github.io'))
+    ||['localhost','127.0.0.1'].includes(location.hostname));
+  let auth=null, ready=false, connecting=false, running=false, rerun=false;
+  const transfers=new Map();
+  const controlsError=(code)=>({
+    auth:'Conecte o Google Drive para continuar. O áudio está salvo neste aparelho.',
+    folder:'Selecione a pasta Relatorios Clientes. Ela precisa estar na sua conta, sem compartilhamento e disponível para gravação.',
+    limit:'O Drive recusou ou limitou o acesso. Confira as permissões e o espaço no Drive.',
+    libraries:'Não consegui abrir a conexão com Google. Confira a configuração e tente de novo.',
+    verify:'Não consegui confirmar o arquivo na pasta. A cópia local foi mantida.',
+    session:'Envio interrompido. A cópia local foi mantida; tente novamente.',
+    cancel:'Seleção de pasta cancelada. Nenhum novo envio foi ativado.'
+  })[code]||'Envio pendente. A cópia local foi mantida; tente novamente.';
+  function driveConfig(){
+    try{return JSON.parse(localStorage.getItem(driveKey))||{};}catch{return {};}
+  }
+  function saveDrive(c){localStorage.setItem(driveKey,JSON.stringify(c));}
+  function resetAuth(){auth?.controller.abort();auth=null;}
+  const hasToken=()=>Boolean(auth&&!auth.signal.aborted&&auth.expires>Date.now()+1000);
+  function driveUI(messageText){
+    const c=driveConfig(), enabled=driveOriginOK&&c.enabled===true&&c.folder===driveFolder;
+    drivePanel.hidden=!driveOriginOK;
+    driveChoice.hidden=!enabled||Boolean(target?.all);
+    driveSend.disabled=Boolean(job)||!enabled;
+    driveLoad.disabled=Boolean(job)||connecting;
+    driveRetry.disabled=Boolean(job)||!hasToken()||running||!enabled;
+    driveOff.disabled=connecting||Boolean(job)||(!enabled&&!auth);
+    driveLoad.textContent=ready?(enabled?'Reconectar Google Drive':'Autorizar e escolher pasta'):'Configurar Google Drive';
+    driveStatus.textContent=messageText??(enabled
+      ?(hasToken()?'Conectado à pasta Relatorios Clientes.':'Pasta configurada. Reconecte o Drive para enviar os pendentes.')
+      :'Envio automático desativado. Seus áudios são salvos neste aparelho.');
+  }
+  function updateDriveRow(id,make){
+    return dbOp('readwrite',store=>{
+      const req=store.get(id);
+      req.onsuccess=()=>{if(req.result?.drive){const row=req.result;store.put({...row,drive:make(row.drive)});}};
+    });
+  }
+  function rowText(row){
+    if(!row.drive)return '';
+    if(row.drive.sentAt)return 'Enviado ao Drive • cópia mantida neste aparelho';
+    if(transfers.has(row.id))return transfers.get(row.id);
+    if(!driveConfig().enabled)return 'Envio pendente • envio automático desativado';
+    if(navigator.onLine===false)return 'Envio pendente • sem internet';
+    if(!hasToken())return 'Envio pendente • reconecte o Drive';
+    return 'Envio pendente • salvo neste aparelho';
+  }
+  function paintDriveRows(){
+    for(const badge of list.querySelectorAll('[data-drive-id]')){
+      badge.textContent=rowText(badge.driveRow);
+    }
+  }
+  function paintTransfer(row,label){
+    if(label)transfers.set(row.id,label);else transfers.delete(row.id);
+    const badge=[...list.querySelectorAll('[data-drive-id]')].find(node=>node.dataset.driveId===row.id);
+    if(badge)badge.driveRow=row;
+    paintDriveRows();
+  }
+  async function drain(){
+    if(running){rerun=true;return;}
+    const c=driveConfig(), connection=auth;
+    if(!driveOriginOK||!c.enabled||c.folder!==driveFolder||!hasToken()||navigator.onLine===false||job)return;
+    const canSend=()=>!job&&navigator.onLine!==false&&connection===auth&&hasToken()&&driveConfig().enabled;
+    const run=async()=>{
+      const rows=(await dbOp('readonly',s=>s.getAll()))
+        .filter(row=>row.state==='complete'&&row.drive?.folder===driveFolder&&!row.drive.sentAt&&row.drive.client===c.client)
+        .sort((a,b)=>a.createdAt-b.createdAt);
+      for(const row of rows){
+        if(!canSend())break;
+        try{
+          const fresh=await dbOp('readonly',s=>s.get(row.id));
+          if(!fresh||fresh.drive?.sentAt)continue;
+          row.drive=fresh.drive;
+          const blob=await readClip(row);
+          if(!blob?.size||blob.size!==row.bytes)throw new Error('local audio');
+          if(!canSend())break;
+          paintTransfer(row,'Enviando ao Drive…');
+          const fileId=await drive.send({auth:connection,row,blob,
+            setId:async fileId=>{await updateDriveRow(row.id,old=>({...old,fileId}));row.drive={...row.drive,fileId};},
+            onProgress:p=>paintTransfer(row,'Enviando ao Drive… '+p+'%')
+          });
+          if(!canSend()&&connection.signal.aborted)break;
+          const sentAt=Date.now();
+          await updateDriveRow(row.id,old=>({...old,fileId,sentAt}));
+          row.drive={...row.drive,fileId,sentAt};
+          paintTransfer(row);
+          driveUI('MP3 confirmado no Drive. A cópia local foi mantida.');
+        }catch(error){
+          if(error.code==='auth'&&connection===auth)resetAuth();
+          paintTransfer(row);
+          if(!connection.signal.aborted||error.code==='auth')driveUI(controlsError(error.code));
+          break;
+        }
+      }
+    };
+    running=true;driveUI();
+    try{
+      if(!navigator.locks)throw new Error('locking unavailable');
+      await navigator.locks.request('agenda-rec-drive-upload',run);
+    }catch{driveUI(controlsError());}
+    finally{
+      running=false;driveRetry.disabled=Boolean(job)||!hasToken()||!driveConfig().enabled;
+      paintDriveRows();
+      if(rerun){rerun=false;void drain();}
+    }
+  }
+  for(const [key,id] of Object.entries(configIds))$(id).value=driveConfig()[key]||'';
+  driveLoad.addEventListener('click',async()=>{
+    if(job||connecting||!driveOriginOK)return;
+    const entered=Object.fromEntries(Object.entries(configIds).map(([key,id])=>[key,$(id).value.trim()]));
+    if(!drive.valid(entered)){driveUI('Preencha os três identificadores públicos do projeto Google Cloud. Não use uma chave secreta.');return;}
+    if(navigator.onLine===false){driveUI('Sem internet. Conecte à rede para autorizar o Drive.');return;}
+    if(!ready){
+      connecting=true;driveUI('Carregando a conexão com o Google…');
+      try{await drive.load();ready=true;driveUI(driveConfig().enabled?'Toque em Reconectar Google Drive para continuar.':'Toque em Autorizar e escolher pasta para continuar.');}
+      catch(error){driveUI(controlsError(error.code));}
+      finally{connecting=false;driveLoad.disabled=Boolean(job);}
+      return;
+    }
+    const old=driveConfig();
+    const same=old.client===entered.client&&old.project===entered.project&&old.key===entered.key;
+    if(old.enabled&&!same){driveUI('Desative o envio antes de alterar o projeto Google. Os MP3 pendentes continuam no aparelho.');return;}
+    connecting=true;driveUI('Autorize a Agenda REC na janela do Google.');
+    let reopen=false;
+    try{
+      const token=await drive.authorize(entered,old.enabled?'':'consent');
+      const controller=new AbortController();
+      const candidate={...token,controller,signal:controller.signal};
+      if(!old.enabled||old.folder!==driveFolder){
+        // Picker is an overlay and must not be placed behind a native modal.
+        if(dialog.open){dialog.close();reopen=true;}
+        if(await drive.pickFolder(entered,candidate)!==driveFolder)throw Object.assign(new Error('wrong folder'),{code:'folder'});
+      }
+      await drive.verifyFolder(candidate,driveFolder);
+      saveDrive({...entered,folder:driveFolder,enabled:true});
+      resetAuth();auth=candidate;
+      driveSend.checked=true;
+      driveUI('Pasta confirmada. Novas gravações podem ser enviadas automaticamente.');
+      void drain();
+    }catch(error){driveUI(controlsError(error.code));}
+    finally{
+      if(reopen){dialog.showModal();render();}
+      connecting=false;driveLoad.disabled=Boolean(job);driveOff.disabled=Boolean(job)||!driveConfig().enabled;
+    }
+  });
+  driveRetry.addEventListener('click',()=>void drain());
+  driveOff.addEventListener('click',()=>{
+    resetAuth();
+    try{saveDrive({...driveConfig(),enabled:false});}
+    catch{driveUI('Não consegui salvar a preferência.');return;}
+    driveSend.checked=false;driveUI();paintDriveRows();
+  });
+  window.addEventListener('storage',event=>{
+    if(event.key!==driveKey)return;
+    resetAuth();driveUI();paintDriveRows();
+  });
+  window.addEventListener('online',()=>{paintDriveRows();void drain();});
+  window.addEventListener('offline',paintDriveRows);
+  window.addEventListener('focus',()=>{paintDriveRows();void drain();});
+  document.addEventListener('visibilitychange',()=>{if(!document.hidden)void drain();});
+  driveUI();
   const chunkRange=id=>IDBKeyRange.bound([id,0],[id,Number.MAX_SAFE_INTEGER]);
   const lockPrefix='agenda-rec-draft:';
   async function activeDrafts(){
@@ -63,6 +233,7 @@
   async function commit(j,data,final){
     const next={...j.row,seconds:data.seconds,bytes:j.row.bytes+(data.blob?.size||0),
       count:j.row.count+(data.blob?1:0),state:final?(j.reason?'interrupted':'complete'):'draft',
+      drive:final&&j.reason?null:j.row.drive,
       reason:final?j.reason:''};
     await transact(['recordings','chunks'],'readwrite',tx=>{
       if(data.blob)tx.objectStore('chunks').add({id:j.row.id,seq:j.row.count,blob:data.blob});
@@ -92,12 +263,13 @@
   const message=s=>{status.textContent=s;};
   function controls(){
     start.disabled=Boolean(job)||location.protocol==='file:';
-    start.textContent=({starting:'Iniciando…',recording:'Gravando…',paused:'Gravação pausada',finalizing:'Salvando…'})[job?.state]||'Iniciar gravação';
+    start.textContent=({starting:'Iniciando…',recording:'Gravando…',paused:'Gravação pausada',finalizing:'Salvando…'})[job?.state]||'Iniciar e gravar';
     pause.disabled=!job||!['recording','paused'].includes(job.state);
     pause.textContent=job?.state==='paused'?'Retomar':'Pausar';
     stop.disabled=!job||!['recording','paused'].includes(job.state);
     close.disabled=Boolean(job);
     $('rec-dot').dataset.state=job?.state||'idle';
+    driveUI();
   }
   function button(label, action){
     const node=document.createElement('button');node.type='button';node.className='secondary-button';node.textContent=label;
@@ -131,6 +303,10 @@
       details.textContent=(interrupted?'Interrompida • ':'')+(readError?'Não foi possível abrir os trechos salvos.':blob?fmt(row.seconds)+' salvo • '+(blob.size/1e6).toFixed(1)+' MB':'Nenhum trecho chegou a ser salvo.');
       const actions=document.createElement('div');actions.className='rec-buttons';
       card.append(label,details);
+      if(row.drive&&row.state==='complete'){
+        const badge=document.createElement('small');badge.dataset.driveId=row.id;badge.driveRow=row;
+        badge.textContent=rowText(row);card.append(badge);
+      }
       if(blob){
         const url=URL.createObjectURL(blob);previewUrls.push(url);
         const player=document.createElement('audio');player.controls=true;player.preload='metadata';player.src=url;
@@ -153,8 +329,19 @@
         }
       }
       actions.append(button('Remover do app',async()=>{
+        if(transfers.has(row.id)){message('Aguarde o fim do envio ao Drive antes de remover a cópia.');return;}
         if(!window.confirm('Remover a cópia deste aparelho? Arquivos já baixados ou enviados não serão excluídos.'))return;
-        try{await removeClip(row);await render();await refreshArchive();}
+        try{
+          if(row.drive&&!row.drive.sentAt&&navigator.locks){
+            const removed=await navigator.locks.request('agenda-rec-drive-upload',{ifAvailable:true},async lock=>{
+              if(!lock)return false;
+              await removeClip(row);
+              return true;
+            });
+            if(!removed){message('Há um envio em andamento. Tente remover a cópia depois.');return;}
+          }else await removeClip(row);
+          await render();await refreshArchive();
+        }
         catch{message('Não consegui remover a gravação.');}
       }));
       card.append(actions);list.append(card);
@@ -195,8 +382,8 @@
       savedLabel(j);
       if(final){
         job=null;release(j);controls();timer.textContent=fmt(j.row.seconds);
-        message((j.reason?'Gravação interrompida. '+j.reason+' ':'')+'MP3 guardado neste navegador. Baixe para obter o arquivo.');
-        await j.lockFinished;await render();await refreshArchive();
+        message((j.reason?'Gravação interrompida. '+j.reason+' ':'')+'MP3 guardado neste navegador. '+(j.row.drive?'Acompanhe o envio ao Drive abaixo.':'Baixe ou compartilhe para obter o arquivo.'));
+        await j.lockFinished;await render();await refreshArchive();void drain();
       }
     }).finally(()=>{if(--j.pending)j.pendingSince=performance.now();});
   }
@@ -217,7 +404,7 @@
     j.timeout=setTimeout(()=>{if(job===j&&!j.sent){j.reason ||= 'Falha durante a captura. Confira o áudio parcial.';finishWorker(j);}},1200);
   }
   async function begin(){
-    if(job||!target)return;
+    if(job||!target||target.all||connecting)return;
     if (location.protocol==='file:') {
       message('Abra a Agenda REC pelo arquivo Abrir Agenda REC.cmd. O Chrome não carrega o gravador ao abrir index.html direto.');
       return;
@@ -226,9 +413,11 @@
       message('O gravador precisa de um navegador compatível em HTTPS ou localhost.');return;
     }
     let stage='microfone';
+    const c=driveConfig();
+    const upload=driveOriginOK&&driveSend.checked&&c.enabled&&c.folder===driveFolder?{folder:driveFolder,client:c.client}:null;
     const j={state:'starting',target,profile,quietBoost:true,
       pending:0,writes:Promise.resolve(),row:{id:crypto.randomUUID(),appointment:target.id,name:nameFor(target),
-        createdAt:Date.now(),seconds:0,bytes:0,count:0,state:'draft',reason:''}};
+        createdAt:Date.now(),seconds:0,bytes:0,count:0,state:'draft',reason:'',drive:upload}};
     job=j;timer.textContent='00:00';saved.hidden=true;controls();message('Solicitando acesso ao microfone…');
     try {
       j.ctx=new AudioContext({sampleRate:j.profile.rate});
@@ -244,7 +433,7 @@
       j.timeout=setTimeout(()=>fail(j,'O gravador não iniciou. Verifique o microfone e tente novamente.'),12000);
       await resumed;
       stage='componentes';
-      await j.ctx.audioWorklet.addModule('./rec-capture.js?v=rec11');
+      await j.ctx.audioWorklet.addModule('./rec-capture.js?v=rec12');
       if(job!==j)return;
       j.source=j.ctx.createMediaStreamSource(j.stream);
       // Attenuate low-frequency handling, desk and ventilation rumble without gating voices.
@@ -260,7 +449,7 @@
       if(job!==j)return;
       $('rec-filename').textContent=j.row.name;
       stage='componentes';
-      j.worker=new Worker('./rec-encoder.js?v=rec11');
+      j.worker=new Worker('./rec-encoder.js?v=rec12');
       j.node.port.onmessage=({data})=>{
         if(job!==j||j.sent)return;
         if(data.type==='pcm')j.worker.postMessage(data,[data.pcm.buffer]);
@@ -309,8 +498,9 @@
   }
   window.AgendaRecorder={
     open(item){
-      if(job||!item?.id||item.kind!=='appointment'||!item.clientName?.trim()||!/^\d{4}-\d{2}-\d{2}$/.test(item.date))return;
+      if(job||connecting||!item?.id||item.kind!=='appointment'||!item.clientName?.trim()||!/^\d{4}-\d{2}-\d{2}$/.test(item.date))return;
       target={id:item.id,name:item.clientName.trim(),date:item.date,modality:item.modality};
+      driveSend.checked=Boolean(driveConfig().enabled);
       $('rec-title').textContent='Gravação de áudio';$('rec-controls').hidden=false;
       $('rec-filename').textContent=nameFor(target);
       timer.textContent='00:00';saved.hidden=true;message(location.protocol==='file:'?'Esta página foi aberta como arquivo. Feche esta aba e abra a Agenda pelo arquivo Abrir Agenda REC.cmd na pasta do projeto.':'Pronto para gravar.');
@@ -318,7 +508,7 @@
     }
   };
   $('open-rec-archive').addEventListener('click',()=>{
-    if(job)return;
+    if(job||connecting)return;
     target={all:true};$('rec-title').textContent='Áudios deste dispositivo';$('rec-controls').hidden=true;
     $('rec-filename').textContent='';message('');
     dialog.showModal();controls();render(true);

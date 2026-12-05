@@ -103,6 +103,7 @@ async function simulate(request){
     page.on('pageerror',e=>errors.push(e.message));
     page.on('request',r=>{if(!r.url().startsWith(origin)&&!r.url().startsWith('blob:'))external.push(r.url());});
     await page.goto(origin);
+    assert.equal(await page.locator('.app-version').textContent(),'REC 12');
     await page.evaluate(()=>localStorage.setItem('agenda-1-0-state','ORIGEM_NAO_ALTERADA'));
     const fixture='Piloto Drive Fictício';
     await page.locator('#fab').click();

@@ -1,6 +1,6 @@
-const CACHE = 'agenda-rec-cache-v7';
+const CACHE = 'agenda-rec-cache-v10';
 // Keep the Financeiro views and their layout in the same offline version.
-const FILES = ['./index.html','./styles.css?v=rec7','./app.js?v=rec7','./manifest.webmanifest','./icon.svg','./recorder.js?v=rec7','./rec-capture.js?v=rec7','./rec-encoder.js?v=rec7','./lame-1.2.1.min.js'];
+const FILES = ['./index.html','./styles.css?v=rec10','./app.js?v=rec10','./manifest.webmanifest','./icon.svg','./recorder.js?v=rec10','./rec-capture.js?v=rec10','./rec-encoder.js?v=rec10','./lame-1.2.1.min.js'];
 const coreURLs = new Set(FILES.map(path => new URL(path, self.registration.scope).href));
 self.addEventListener('install', event => event.waitUntil(caches.open(CACHE).then(cache => cache.addAll(FILES))));
 self.addEventListener('message', event => {

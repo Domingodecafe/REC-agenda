@@ -2,12 +2,9 @@
   'use strict';
   const $=id=>document.getElementById(id);
   const dialog=$('rec-dialog'), start=$('rec-start'), pause=$('rec-pause'), stop=$('rec-stop');
-  const status=$('rec-status'), timer=$('rec-timer'), list=$('rec-list'), close=$('rec-close'), check=$('rec-check');
-  const quality=$('rec-quality'),quiet=$('rec-quiet-boost'),saved=$('rec-saved');
-  const profiles={
-    clarity:{rate:44100,kbps:96},
-    compact:{rate:24000,kbps:48}
-  };
+  const status=$('rec-status'), timer=$('rec-timer'), list=$('rec-list'), close=$('rec-close');
+  const saved=$('rec-saved');
+  const profile={rate:44100,kbps:96};
   const maxSeconds=90*60;
   let target, job, dbPromise, previewUrls=[], listVersion=0;
   const fmt=s=>{const n=Math.floor(s); return String(Math.floor(n/60)).padStart(2,'0')+':'+String(n%60).padStart(2,'0');};
@@ -94,14 +91,12 @@
   const revokePreviews=()=>{previewUrls.forEach(URL.revokeObjectURL);previewUrls=[];list.replaceChildren();};
   const message=s=>{status.textContent=s;};
   function controls(){
-    start.disabled=Boolean(job)||!check.checked||location.protocol==='file:';
+    start.disabled=Boolean(job)||location.protocol==='file:';
+    start.textContent=({starting:'Iniciando…',recording:'Gravando…',paused:'Gravação pausada',finalizing:'Salvando…'})[job?.state]||'Iniciar gravação';
     pause.disabled=!job||!['recording','paused'].includes(job.state);
     pause.textContent=job?.state==='paused'?'Retomar':'Pausar';
     stop.disabled=!job||!['recording','paused'].includes(job.state);
     close.disabled=Boolean(job);
-    check.disabled=Boolean(job);
-    quality.disabled=Boolean(job);
-    quiet.disabled=Boolean(job);
     $('rec-dot').dataset.state=job?.state||'idle';
   }
   function button(label, action){
@@ -144,11 +139,18 @@
         actions.append(button('Baixar MP3',()=>{
           const a=document.createElement('a');a.href=url;a.download=row.name;document.body.append(a);a.click();a.remove();
         }));
-        if(navigator.canShare?.({files:[file]}))actions.append(button('Compartilhar MP3',async()=>{
-          if(!window.confirm('O nome e o áudio podem identificar a pessoa atendida. Confira a conta e o destino antes de compartilhar. Continuar?'))return;
-          try{await navigator.share({files:[file]});}
+        let canShareFile=false;
+        try{canShareFile=typeof navigator.share==='function'&&Boolean(navigator.canShare?.({files:[file]}));}catch{}
+        if(canShareFile)actions.append(button('Compartilhar MP3',async()=>{
+          message('Escolha Google Drive e selecione a pasta Relatorios Clientes antes de salvar.');
+          try{await navigator.share({files:[file]});message('MP3 entregue ao compartilhamento. Confira no Drive se o envio terminou na pasta Relatorios Clientes. A cópia neste aparelho foi mantida.');}
           catch(error){if(error.name!=='AbortError')message('Não foi possível compartilhar. Baixe o MP3 e envie manualmente pelo Drive.');}
         }));
+        if(!canShareFile){
+          const help=document.createElement('small');
+          help.textContent='Para enviar ao Drive, baixe o MP3 e faça o upload na pasta Relatorios Clientes pelo aplicativo Google Drive.';
+          card.append(help);
+        }
       }
       actions.append(button('Remover do app',async()=>{
         if(!window.confirm('Remover a cópia deste aparelho? Arquivos já baixados ou enviados não serão excluídos.'))return;
@@ -215,7 +217,7 @@
     j.timeout=setTimeout(()=>{if(job===j&&!j.sent){j.reason ||= 'Falha durante a captura. Confira o áudio parcial.';finishWorker(j);}},1200);
   }
   async function begin(){
-    if(job||!target||!check.checked)return;
+    if(job||!target)return;
     if (location.protocol==='file:') {
       message('Abra a Agenda REC pelo arquivo Abrir Agenda REC.cmd. O Chrome não carrega o gravador ao abrir index.html direto.');
       return;
@@ -224,7 +226,7 @@
       message('O gravador precisa de um navegador compatível em HTTPS ou localhost.');return;
     }
     let stage='microfone';
-    const j={state:'starting',target,profile:profiles[quality.value]||profiles.clarity,quietBoost:quiet.checked,
+    const j={state:'starting',target,profile,quietBoost:true,
       pending:0,writes:Promise.resolve(),row:{id:crypto.randomUUID(),appointment:target.id,name:nameFor(target),
         createdAt:Date.now(),seconds:0,bytes:0,count:0,state:'draft',reason:''}};
     job=j;timer.textContent='00:00';saved.hidden=true;controls();message('Solicitando acesso ao microfone…');
@@ -242,7 +244,7 @@
       j.timeout=setTimeout(()=>fail(j,'O gravador não iniciou. Verifique o microfone e tente novamente.'),12000);
       await resumed;
       stage='componentes';
-      await j.ctx.audioWorklet.addModule('./rec-capture.js?v=rec7');
+      await j.ctx.audioWorklet.addModule('./rec-capture.js?v=rec10');
       if(job!==j)return;
       j.source=j.ctx.createMediaStreamSource(j.stream);
       // Attenuate low-frequency handling, desk and ventilation rumble without gating voices.
@@ -258,7 +260,7 @@
       if(job!==j)return;
       $('rec-filename').textContent=j.row.name;
       stage='componentes';
-      j.worker=new Worker('./rec-encoder.js?v=rec7');
+      j.worker=new Worker('./rec-encoder.js?v=rec10');
       j.node.port.onmessage=({data})=>{
         if(job!==j||j.sent)return;
         if(data.type==='pcm')j.worker.postMessage(data,[data.pcm.buffer]);
@@ -311,7 +313,7 @@
       target={id:item.id,name:item.clientName.trim(),date:item.date,modality:item.modality};
       $('rec-title').textContent='Gravação de áudio';$('rec-controls').hidden=false;
       $('rec-filename').textContent=nameFor(target);
-      check.checked=false;quality.value='clarity';quiet.checked=true;timer.textContent='00:00';saved.hidden=true;message(location.protocol==='file:'?'Esta página foi aberta como arquivo. Feche esta aba e abra a Agenda pelo arquivo Abrir Agenda REC.cmd na pasta do projeto.':'Pronto para uma gravação fictícia.');
+      timer.textContent='00:00';saved.hidden=true;message(location.protocol==='file:'?'Esta página foi aberta como arquivo. Feche esta aba e abra a Agenda pelo arquivo Abrir Agenda REC.cmd na pasta do projeto.':'Pronto para gravar.');
       dialog.showModal();controls();render(true);
     }
   };
@@ -330,7 +332,7 @@
   });
   stop.addEventListener('click',()=>finish());
   close.addEventListener('click',()=>{if(!job)dialog.close();});
-  check.addEventListener('change',controls);
+
   dialog.addEventListener('cancel',event=>{if(job)event.preventDefault();});
   dialog.addEventListener('close',()=>{++listVersion;revokePreviews();});
   document.addEventListener('visibilitychange',()=>{

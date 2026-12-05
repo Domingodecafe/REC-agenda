@@ -316,3 +316,5 @@ body,button,input,select,textarea{font-family:system-ui,-apple-system,"Segoe UI"
 @media(max-width:440px){.header-actions .local-badge{display:none}}
 #rec-saved { font-size:.875rem; font-variant-numeric:tabular-nums; }
 .rec-file small[data-interrupted] { font-weight:700; }
+
+.rec-drive-link { display:inline-block; color:var(--accent); padding:10px 0; text-underline-offset:3px; }

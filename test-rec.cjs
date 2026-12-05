@@ -41,9 +41,8 @@ try{
   await page.locator('#open-recorder').click();
   const status=()=>page.locator('#rec-status');
   assert.equal(await page.locator('#rec-filename').textContent(),filename);
-  assert.equal(await page.locator('#rec-start').isEnabled(),false);
-  assert.equal(await page.locator('#rec-quiet-boost').isChecked(),true);
-  await page.locator('#rec-check').check();
+  assert.equal(await page.locator('#rec-start').isEnabled(),true);
+  assert.equal(await page.locator('#rec-quality, #rec-check, #rec-quiet-boost').count(),0);
   await page.locator('#rec-start').click();
   await page.waitForFunction(()=>document.querySelector('#rec-dot').dataset.state==='recording');
   await page.waitForFunction(()=>document.querySelector('#rec-timer').textContent!=='00:00');
@@ -79,21 +78,18 @@ try{
   await page.getByRole('button',{name:'Baixar MP3'}).waitFor();
   assert.equal(await page.evaluate(()=>localStorage.getItem('agenda-1-0-state')),'SENTINELA_ORIGINAL');
   assert.equal(await page.locator('#rec-list strong').textContent(),filename);
-  await page.locator('#rec-quality').selectOption('compact');
-  await page.locator('#rec-quiet-boost').uncheck();
-  await page.locator('#rec-check').check();
   await page.locator('#rec-start').click();
   await page.waitForFunction(()=>document.querySelector('#rec-timer').textContent!=='00:00');
   await page.evaluate(()=>{Object.defineProperty(document,'hidden',{configurable:true,value:true});document.dispatchEvent(new Event('visibilitychange'));});
   await page.waitForFunction(()=>document.querySelectorAll('#rec-list audio').length===2);
   assert.match(await status().textContent(),/saiu de primeiro plano/);
   await page.evaluate(()=>{delete document.hidden;});
-  const compactPending=page.waitForEvent('download');
+  const interruptedPending=page.waitForEvent('download');
   await page.getByRole('button',{name:'Baixar MP3'}).first().click();
-  const compact=fs.readFileSync(await (await compactPending).path());
-  assert.equal((compact[1]>>3)&3,2,'MPEG-2');
-  assert.equal((compact[2]>>4)&15,6,'48 kbps MP3 frame');
-  assert.equal((compact[2]>>2)&3,1,'24 kHz MP3 frame');
+  const interrupted=fs.readFileSync(await (await interruptedPending).path());
+  assert.equal((interrupted[1]>>3)&3,3,'MPEG-1');
+  assert.equal((interrupted[2]>>4)&15,7,'96 kbps MP3 frame');
+  assert.equal((interrupted[2]>>2)&3,0,'44.1 kHz MP3 frame');
   await page.locator('#rec-close').click();
   await page.locator('#appointment-dialog .close-button').click();
   await page.locator('#open-rec-archive').click();
@@ -107,7 +103,7 @@ try{
   console.log('UI: saved fictitious appointment; fake microphone, pause/resume, MP3 download, reopen and capture offline after reload, foreground interruption, audio archive and local removal, isolated original key and no external requests.');
   console.log('Short MP3: '+file.length+' bytes, browser duration '+duration.toFixed(2)+' s.');
   const long=await page.evaluate(()=>new Promise((resolve,reject)=>{
-    const worker=new Worker('./rec-encoder.js?v=rec7');
+    const worker=new Worker('./rec-encoder.js?v=rec10');
     const timeout=setTimeout(()=>{worker.terminate();reject(new Error('50-minute encoding timeout'));},90000);
     worker.onerror=()=>{clearTimeout(timeout);reject(new Error('long encoder load failed'));};
     let left=44100*3000, size=0;
@@ -131,7 +127,6 @@ try{
   async function startFixture(p){
     await p.locator('[data-event-id]').filter({hasText:fixture}).first().click();
     await p.locator('#open-recorder').click();
-    await p.locator('#rec-check').check();
     await p.locator('#rec-start').click();
     await p.waitForFunction(()=>document.querySelector('#rec-dot').dataset.state==='recording');
   }

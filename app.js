@@ -1076,7 +1076,7 @@
   }
 
   function bindEvents() {
-    $$('.bottom-nav button').forEach(button => button.addEventListener('click', () => setTab(button.dataset.tab)));
+    $$('.bottom-nav button[data-tab]').forEach(button => button.addEventListener('click', () => setTab(button.dataset.tab)));
     $$('.segmented button').forEach(button => button.addEventListener('click', () => setView(button.dataset.view)));
     $('#prev-date').addEventListener('click', () => navigateDate(-1));
     $('#next-date').addEventListener('click', () => navigateDate(1));

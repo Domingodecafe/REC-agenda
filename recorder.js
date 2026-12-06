@@ -85,7 +85,9 @@
     try{
       const [rows,active]=await Promise.all([dbOp('readonly',s=>s.getAll()),activeDrafts()]);
       const count=rows.filter(row=>row.state==='draft'&&!active.has(row.id)).length;
-      $('open-rec-archive').textContent=count?'Áudios ('+count+' para recuperar)':'Áudios';
+      $('open-rec-archive').setAttribute('aria-label',count?'Áudios ('+count+' para recuperar)':'Áudios');
+      $('rec-archive-count').hidden=!count;
+      $('rec-archive-count').textContent=count>99?'99+':String(count);
     }catch{}
   }
   const revokePreviews=()=>{previewUrls.forEach(URL.revokeObjectURL);previewUrls=[];list.replaceChildren();};
@@ -244,7 +246,7 @@
       j.timeout=setTimeout(()=>fail(j,'O gravador não iniciou. Verifique o microfone e tente novamente.'),12000);
       await resumed;
       stage='componentes';
-      await j.ctx.audioWorklet.addModule('./rec-capture.js?v=rec11');
+      await j.ctx.audioWorklet.addModule('./rec-capture.js?v=rec13');
       if(job!==j)return;
       j.source=j.ctx.createMediaStreamSource(j.stream);
       // Attenuate low-frequency handling, desk and ventilation rumble without gating voices.
@@ -260,7 +262,7 @@
       if(job!==j)return;
       $('rec-filename').textContent=j.row.name;
       stage='componentes';
-      j.worker=new Worker('./rec-encoder.js?v=rec11');
+      j.worker=new Worker('./rec-encoder.js?v=rec13');
       j.node.port.onmessage=({data})=>{
         if(job!==j||j.sent)return;
         if(data.type==='pcm')j.worker.postMessage(data,[data.pcm.buffer]);

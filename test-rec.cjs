@@ -103,7 +103,7 @@ try{
   console.log('UI: saved fictitious appointment; fake microphone, pause/resume, MP3 download, reopen and capture offline after reload, foreground interruption, audio archive and local removal, isolated original key and no external requests.');
   console.log('Short MP3: '+file.length+' bytes, browser duration '+duration.toFixed(2)+' s.');
   const long=await page.evaluate(()=>new Promise((resolve,reject)=>{
-    const worker=new Worker('./rec-encoder.js?v=rec11');
+    const worker=new Worker('./rec-encoder.js?v=rec13');
     const timeout=setTimeout(()=>{worker.terminate();reject(new Error('50-minute encoding timeout'));},90000);
     worker.onerror=()=>{clearTimeout(timeout);reject(new Error('long encoder load failed'));};
     let left=44100*3000, size=0;

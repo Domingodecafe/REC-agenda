@@ -312,7 +312,6 @@ body,button,input,select,textarea{font-family:system-ui,-apple-system,"Segoe UI"
 .rec-file audio { display:block; width:100%; margin:.6rem 0; }
 #open-recorder { margin:.7rem 0; }
 .rec-modal { padding:18px; }
-#open-rec-archive { min-height:40px; }
 @media(max-width:440px){.header-actions .local-badge{display:none}}
 #rec-saved { font-size:.875rem; font-variant-numeric:tabular-nums; }
 .rec-file small[data-interrupted] { font-weight:700; }
@@ -328,7 +327,6 @@ body,button,input,select,textarea{font-family:system-ui,-apple-system,"Segoe UI"
   .brand h1{grid-column:2;min-width:0;white-space:nowrap;font-size:clamp(20px,6vw,25px);line-height:1.1;letter-spacing:-.04em;}
   .app-version{grid-column:2;white-space:nowrap;font-size:10px;line-height:1.2;}
   .header-actions{gap:6px;flex-shrink:0;}
-  #open-rec-archive{min-height:44px;padding:10px 12px;font-size:13px;white-space:nowrap;}
   .header-actions .install-button{width:44px;min-width:44px;height:44px;}
   .header-actions .local-badge{display:none;}
   .app-shell>main{flex:1;min-height:0;width:100%;margin:0 auto;overflow-y:auto;}
@@ -352,3 +350,7 @@ body,button,input,select,textarea{font-family:system-ui,-apple-system,"Segoe UI"
   .rec-buttons button{flex:1 1 0;padding:10px 12px;}
   .rec-buttons #rec-start{flex-basis:100%;}
 }
+
+.rec-archive-count{position:absolute;top:2px;right:8px;min-width:18px;padding:2px 4px;border-radius:10px;background:var(--accent);color:#12291f;font-size:10px;line-height:1.2;font-weight:700;}
+.rec-archive-count[hidden]{display:none;}
+@media(max-width:640px){.bottom-nav{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));}.bottom-nav button>span:not(.nav-icon){white-space:nowrap;}}

@@ -1,6 +1,6 @@
 # Agenda REC
 
-Agenda REC 11, independente da Agenda Original. Grave, recupere e exporte áudio em MP3, sem envio automático.
+Agenda REC 13, independente da Agenda Original. Grave, recupere e exporte áudio em MP3, sem envio automático.
 
 - **Windows:** abra **Abrir Agenda REC.cmd** ou rode `node servir-rec.cjs` e acesse http://127.0.0.1:8785/.
 - **Android:** abra https://domingodecafe.github.io/REC-agenda/ no Chrome, permita o microfone ao gravar e, se desejar, instale pelo menu do navegador. O endereço local do Windows não funciona no celular.
